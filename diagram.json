@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "author": "Prosper-D195",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "board-esp32-devkit-v1", "id": "esp", "top": 0, "left": 0, "attrs": {} },
+    { "type": "wokwi-potentiometer", "id": "pot1", "top": -120, "left": -180, "attrs": {} },
+    { "type": "wokwi-led", "id": "led_pump", "top": -120, "left": 220, "attrs": { "color": "blue" } },
+    { "type": "wokwi-led", "id": "led_wet", "top": -40, "left": 220, "attrs": { "color": "green" } },
+    { "type": "wokwi-led", "id": "led_dry", "top": 40, "left": 220, "attrs": { "color": "red" } }
+  ],
+  "connections": [
+    [ "pot1:SIG", "esp:34", "green", [] ],
+    [ "pot1:VCC", "esp:3V3", "red", [] ],
+    [ "pot1:GND", "esp:GND.1", "black", [] ],
+    [ "led_pump:A", "esp:25", "blue", [] ],
+    [ "led_pump:C", "esp:GND.1", "black", [] ],
+    [ "led_wet:A", "esp:26", "green", [] ],
+    [ "led_wet:C", "esp:GND.1", "black", [] ],
+    [ "led_dry:A", "esp:27", "red", [] ],
+    [ "led_dry:C", "esp:GND.1", "black", [] ]
+  ]
+}

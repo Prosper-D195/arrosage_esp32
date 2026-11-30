@@ -1,0 +1,8 @@
+[wokwi]
+version = 1
+firmware = "build/src.ino.bin"
+elf = "build/src.ino.elf"
+
+[[net.forward]]
+from = "localhost:8180"
+to = "target:80"
