@@ -18,11 +18,11 @@ constexpr uint8_t PIN_LED_DRY  = 27;
 constexpr uint16_t ADC_MIN_DRY = 0;
 constexpr uint16_t ADC_MAX_WET = 4095;
 
-constexpr int CRITICAL_HUMIDITY_PERCENT    = 25;
-constexpr int DEFAULT_HYSTERESIS_BAND      = 10;    // Seuil arret = seuil arrosage + 10 %
-constexpr unsigned long READ_INTERVAL_MS     = 2000;  // Lecture toutes les 2 s
-constexpr unsigned long MAX_PUMP_DURATION_MS = 5000;  // Durée max de sécurité (5 s)
-constexpr unsigned long MIN_WATER_INTERVAL_MS = 10000; // Délai minimal entre arrosages
+constexpr int CRITICAL_HUMIDITY_PERCENT     = 25;
+constexpr int DEFAULT_HYSTERESIS_MARGIN     = 10;
+constexpr unsigned long READ_INTERVAL_MS      = 2000;
+constexpr unsigned long MAX_PUMP_DURATION_MS  = 5000;  // 5 s en simulation
+constexpr unsigned long MIN_WATER_INTERVAL_MS = 10000;
 
 // ==========================================
 // 2. TYPES MÉTIER & ÉTAT SYSTÈME
@@ -30,16 +30,28 @@ constexpr unsigned long MIN_WATER_INTERVAL_MS = 10000; // Délai minimal entre a
 enum class CropType : uint8_t { LETTUCE, TOMATO, PEPPER, ORNAMENTAL };
 enum class SoilType : uint8_t { SANDY, LOAMY, CLAYEY };
 enum class GrowthStage : uint8_t { SEEDLING, VEGETATIVE, FLOWERING, FRUITING, MATURATION };
-
 enum class SoilStatus : uint8_t { DRY, OK, WET, CRITICAL };
+
+struct CropProfile {
+  const char* id;
+  int baseThreshold;
+  int targetHumidity;
+};
+
+constexpr CropProfile CROP_PROFILES[] = {
+  { "lettuce",    45, 70 },
+  { "tomato",     40, 65 },
+  { "pepper",     40, 65 },
+  { "ornamental", 35, 60 }
+};
 
 struct SystemState {
   int rawAdc = 0;
   int humidityPercent = 0;
   int waterThreshold = 40;
-  int stopThreshold = 50;
+  int stopThreshold = 65;
   int recommendedDurationSec = 3;
-  int simulatedHour = 8; // Heure simulée (0-23) pour tester les règles horaires
+  int simulatedHour = 8;
 
   bool pumpActive = false;
   bool manualMode = false;
@@ -60,16 +72,14 @@ WebServer server(HTTP_PORT);
 String serialBuffer;
 
 // ==========================================
-// 3. CONVERSIONS LIBELLÉS & CALCULS MÉTIER
+// 3. CONVERSIONS & LOGIQUE MÉTIER (SECTIONS 10-13)
 // ==========================================
+const CropProfile& getCropProfile(CropType c) {
+  return CROP_PROFILES[static_cast<uint8_t>(c)];
+}
+
 const char* cropToString(CropType c) {
-  switch (c) {
-    case CropType::LETTUCE:    return "lettuce";
-    case CropType::TOMATO:     return "tomato";
-    case CropType::PEPPER:     return "pepper";
-    case CropType::ORNAMENTAL: return "ornamental";
-    default:                   return "tomato";
-  }
+  return getCropProfile(c).id;
 }
 
 const char* soilToString(SoilType s) {
@@ -135,52 +145,60 @@ int readHumidityPercent(int rawValue) {
   return static_cast<int>(mapped);
 }
 
+int getSoilThresholdAdjust(SoilType s) {
+  switch (s) {
+    case SoilType::SANDY:  return 5;
+    case SoilType::LOAMY:  return 0;
+    case SoilType::CLAYEY: return -5;
+    default:               return 0;
+  }
+}
+
+int getStageThresholdAdjust(GrowthStage g) {
+  switch (g) {
+    case GrowthStage::SEEDLING:   return 5;
+    case GrowthStage::VEGETATIVE: return 0;
+    case GrowthStage::FLOWERING:  return 3;
+    case GrowthStage::FRUITING:   return 5;
+    case GrowthStage::MATURATION: return -3;
+    default:                      return 0;
+  }
+}
+
 void computeThresholdsAndDuration() {
-  int baseThreshold = 40;
-  int targetHumidity = 65;
+  const CropProfile& profile = getCropProfile(state.crop);
 
-  switch (state.crop) {
-    case CropType::LETTUCE:    baseThreshold = 45; targetHumidity = 70; break;
-    case CropType::TOMATO:     baseThreshold = 40; targetHumidity = 65; break;
-    case CropType::PEPPER:     baseThreshold = 40; targetHumidity = 65; break;
-    case CropType::ORNAMENTAL: baseThreshold = 35; targetHumidity = 60; break;
-  }
-
-  int soilAdjust = 0;
-  int baseDurationSec = 3;
-  int soilDurationAdjust = 0;
-  switch (state.soil) {
-    case SoilType::SANDY:  soilAdjust = 5;  baseDurationSec = 2; soilDurationAdjust = -1; break;
-    case SoilType::LOAMY:  soilAdjust = 0;  baseDurationSec = 3; soilDurationAdjust = 0;  break;
-    case SoilType::CLAYEY: soilAdjust = -5; baseDurationSec = 4; soilDurationAdjust = 1;  break;
-  }
-
-  int stageAdjust = 0;
-  switch (state.stage) {
-    case GrowthStage::SEEDLING:   stageAdjust = 5;  break;
-    case GrowthStage::VEGETATIVE: stageAdjust = 0;  break;
-    case GrowthStage::FLOWERING:  stageAdjust = 3;  break;
-    case GrowthStage::FRUITING:   stageAdjust = 5;  break;
-    case GrowthStage::MATURATION: stageAdjust = -3; break;
-  }
-
-  int threshold = baseThreshold + soilAdjust + stageAdjust;
+  int threshold = profile.baseThreshold +
+                  getSoilThresholdAdjust(state.soil) +
+                  getStageThresholdAdjust(state.stage);
   if (threshold < 15) threshold = 15;
   if (threshold > 85) threshold = 85;
 
-  int stopThresh = threshold + DEFAULT_HYSTERESIS_BAND;
+  int stopThresh = profile.targetHumidity;
+  int minStop = threshold + DEFAULT_HYSTERESIS_MARGIN;
+  if (stopThresh < minStop) stopThresh = minStop;
   if (stopThresh > 95) stopThresh = 95;
-  if (stopThresh < targetHumidity && targetHumidity <= 95) {
-    stopThresh = targetHumidity;
+
+  int baseDurationSec = 3;
+  int soilDurationAdjust = 0;
+  switch (state.soil) {
+    case SoilType::SANDY:  baseDurationSec = 2; soilDurationAdjust = -1; break;
+    case SoilType::LOAMY:  baseDurationSec = 3; soilDurationAdjust = 0;  break;
+    case SoilType::CLAYEY: baseDurationSec = 4; soilDurationAdjust = 1;  break;
   }
 
   int deficit = threshold - state.humidityPercent;
-  int deficitSec = (deficit > 0) ? (deficit / 10) : 0;
-  int durationSec = baseDurationSec + deficitSec + soilDurationAdjust;
-  if (durationSec < 1) durationSec = 1;
-  if (durationSec > static_cast<int>(MAX_PUMP_DURATION_MS / 1000)) {
-    durationSec = static_cast<int>(MAX_PUMP_DURATION_MS / 1000);
+  int deficitBonusSec = 0;
+  if (deficit >= 20) {
+    deficitBonusSec = 2;
+  } else if (deficit > 0) {
+    deficitBonusSec = 1;
   }
+
+  int maxSec = static_cast<int>(MAX_PUMP_DURATION_MS / 1000UL);
+  int durationSec = baseDurationSec + deficitBonusSec + soilDurationAdjust;
+  if (durationSec < 1) durationSec = 1;
+  if (durationSec > maxSec) durationSec = maxSec;
 
   state.waterThreshold = threshold;
   state.stopThreshold = stopThresh;
@@ -217,19 +235,21 @@ void updateIndicatorLeds() {
 void evaluateIrrigationLogic(unsigned long nowMs) {
   computeThresholdsAndDuration();
 
+  // Qualification de l'état du sol (Section 13)
   if (state.humidityPercent < CRITICAL_HUMIDITY_PERCENT) {
     state.soilStatus = SoilStatus::CRITICAL;
-  } else if (state.humidityPercent < state.waterThreshold) {
-    state.soilStatus = SoilStatus::DRY;
   } else if (state.humidityPercent >= state.stopThreshold) {
     state.soilStatus = SoilStatus::WET;
+  } else if (state.humidityPercent < state.waterThreshold) {
+    state.soilStatus = SoilStatus::DRY;
   } else {
+    // Entre waterThreshold et stopThreshold : zone correcte / hystérésis
     state.soilStatus = SoilStatus::OK;
   }
 
   updateIndicatorLeds();
 
-  // Arret automatique sur durée active ou limite de sécurité
+  // Si la pompe est active, vérifier fin de cycle ou seuil d'arrêt (hors arrosage manuel fixe)
   if (state.pumpActive) {
     unsigned long elapsed = nowMs - state.pumpStartMs;
     if (elapsed >= state.activePumpDurationMs || elapsed >= MAX_PUMP_DURATION_MS) {
@@ -243,7 +263,7 @@ void evaluateIrrigationLogic(unsigned long nowMs) {
     return;
   }
 
-  // Hystérésis : entre waterThreshold et stopThreshold, conserver l'état précédent (ici éteint)
+  // Hystérésis : si sol humide ou dans la plage intermédiaire, conserver l'état précédent (éteint)
   if (state.soilStatus == SoilStatus::WET || state.soilStatus == SoilStatus::OK) {
     return;
   }
@@ -254,16 +274,22 @@ void evaluateIrrigationLogic(unsigned long nowMs) {
     return;
   }
 
+  unsigned long autoDurationMs = static_cast<unsigned long>(state.recommendedDurationSec) * 1000UL;
+
+  // Sol critique (< 25 %) : arrosage immédiat même entre 11 h et 16 h
   if (state.soilStatus == SoilStatus::CRITICAL) {
-    // Arrosage immédiat même en période à forte évaporation
-    setPumpState(true, static_cast<unsigned long>(state.recommendedDurationSec) * 1000UL, false, nowMs);
-  } else if (state.soilStatus == SoilStatus::DRY && !isAvoidedHour(state.simulatedHour)) {
-    setPumpState(true, static_cast<unsigned long>(state.recommendedDurationSec) * 1000UL, false, nowMs);
+    setPumpState(true, autoDurationMs, false, nowMs);
+    return;
+  }
+
+  // Sol sec (< seuil d'arrosage) : respecter la fenêtre horaire non recommandée (11 h - 16 h)
+  if (state.soilStatus == SoilStatus::DRY && !isAvoidedHour(state.simulatedHour)) {
+    setPumpState(true, autoDurationMs, false, nowMs);
   }
 }
 
 // ==========================================
-// 4. SÉRIALISATION JSON & ROUTES HTTP
+// 4. JSON, ROUTES HTTP & CONSOLE SÉRIE
 // ==========================================
 String buildStatusJson() {
   JsonDocument doc;
@@ -276,6 +302,7 @@ String buildStatusJson() {
   doc["manual_mode"] = state.manualMode;
   doc["recommended_duration_sec"] = state.recommendedDurationSec;
   doc["simulated_hour"] = state.simulatedHour;
+  doc["avoided_hour"] = isAvoidedHour(state.simulatedHour);
   doc["crop"] = cropToString(state.crop);
   doc["soil"] = soilToString(state.soil);
   doc["stage"] = stageToString(state.stage);
@@ -288,9 +315,7 @@ String buildStatusJson() {
 bool applyConfigJson(const String& body) {
   JsonDocument doc;
   DeserializationError err = deserializeJson(doc, body);
-  if (err) {
-    return false;
-  }
+  if (err) return false;
 
   CropType nextCrop = state.crop;
   SoilType nextSoil = state.soil;
@@ -331,7 +356,6 @@ void handleRoot() {
 </head>
 <body>
   <h1>Systeme d'arrosage automatique ESP32 (V1)</h1>
-  <p>API disponible sur <code>/api/status</code>, <code>/api/config</code>, <code>/water</code> et <code>/stop</code>.</p>
   <pre id="status">Chargement...</pre>
   <script>
     async function refresh() {
@@ -353,11 +377,7 @@ void handleGetStatus() {
 }
 
 void handlePostConfig() {
-  if (!server.hasArg("plain")) {
-    server.send(400, "application/json", "{\"error\":\"Missing JSON body\"}");
-    return;
-  }
-  if (!applyConfigJson(server.arg("plain"))) {
+  if (!server.hasArg("plain") || !applyConfigJson(server.arg("plain"))) {
     server.send(400, "application/json", "{\"error\":\"Invalid configuration\"}");
     return;
   }
@@ -365,14 +385,12 @@ void handlePostConfig() {
 }
 
 void handleManualWater() {
-  unsigned long nowMs = millis();
-  setPumpState(true, MAX_PUMP_DURATION_MS, true, nowMs);
+  setPumpState(true, MAX_PUMP_DURATION_MS, true, millis());
   server.send(200, "application/json; charset=utf-8", buildStatusJson());
 }
 
 void handleStopPump() {
-  unsigned long nowMs = millis();
-  setPumpState(false, 0, false, nowMs);
+  setPumpState(false, 0, false, millis());
   server.send(200, "application/json; charset=utf-8", buildStatusJson());
 }
 
@@ -387,9 +405,6 @@ void setupRoutes() {
   });
 }
 
-// ==========================================
-// 5. SECOURS PAR MONITEUR SÉRIE
-// ==========================================
 void handleSerialCommand(const String& rawLine) {
   String cmd = rawLine;
   cmd.trim();
@@ -407,14 +422,13 @@ void handleSerialCommand(const String& rawLine) {
     setPumpState(false, 0, false, millis());
     Serial.println(buildStatusJson());
   } else if (upper.startsWith("CONFIG ")) {
-    String jsonPart = cmd.substring(7);
-    if (applyConfigJson(jsonPart)) {
+    if (applyConfigJson(cmd.substring(7))) {
       Serial.println(buildStatusJson());
     } else {
       Serial.println(F("{\"error\":\"Invalid serial CONFIG JSON\"}"));
     }
   } else {
-    Serial.println(F("Commandes disponibles: STATUS | WATER | STOP | CONFIG {\"crop\":\"tomato\",\"soil\":\"sandy\",\"stage\":\"fruiting\"}"));
+    Serial.println(F("Commandes: STATUS | WATER | STOP | CONFIG {\"crop\":\"tomato\",\"soil\":\"sandy\",\"stage\":\"fruiting\"}"));
   }
 }
 
@@ -430,22 +444,13 @@ void pollSerial() {
   }
 }
 
-// ==========================================
-// 6. SETUP & LOOP NON BLOQUANTS
-// ==========================================
 void connectWiFi() {
   WiFi.mode(WIFI_STA);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-  Serial.print(F("Connexion Wi-Fi a "));
-  Serial.print(WIFI_SSID);
-
   unsigned long startAttempt = millis();
   while (WiFi.status() != WL_CONNECTED && (millis() - startAttempt < 15000UL)) {
     delay(250);
-    Serial.print('.');
   }
-  Serial.println();
-
   if (WiFi.status() == WL_CONNECTED) {
     Serial.print(F("Wi-Fi connecte. IP: "));
     Serial.println(WiFi.localIP());
@@ -474,8 +479,6 @@ void setup() {
   state.rawAdc = analogRead(PIN_SOIL_POT);
   state.humidityPercent = readHumidityPercent(state.rawAdc);
   evaluateIrrigationLogic(millis());
-
-  Serial.println(F("Backend ESP32 pret. Commandes serie: STATUS, WATER, STOP, CONFIG {...}"));
 }
 
 void loop() {
