@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Arrosage Automatique Intelligent — ESP32</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main class="container">
+    <header class="header">
+      <div>
+        <h1>Arrosage Intelligent ESP32</h1>
+        <p class="subtitle">Supervision &amp; logique métier agricole — Simulation Wokwi</p>
+      </div>
+      <div class="meta">
+        <span id="connection-badge" class="badge badge-neutral">Connexion...</span>
+        <small id="last-update">Dernière mise à jour : --:--:--</small>
+      </div>
+    </header>
+
+    <section id="error-banner" class="alert hidden" role="alert">
+      <strong>Erreur de communication :</strong>
+      <span id="error-message">Impossible de joindre l'API de l'ESP32.</span>
+    </section>
+
+    <section class="grid-metrics">
+      <article class="card">
+        <h2>Humidité du sol</h2>
+        <p id="humidity-value" class="metric-large">-- %</p>
+        <p class="metric-sub">Brut ADC : <span id="raw-adc">--</span></p>
+      </article>
+
+      <article class="card">
+        <h2>État du sol</h2>
+        <p id="soil-status-value" class="metric-status status-ok">Correct</p>
+        <p class="metric-sub">
+          Seuil arrosage : <strong id="water-threshold">-- %</strong> |
+          Seuil arrêt : <strong id="stop-threshold">-- %</strong>
+        </p>
+      </article>
+
+      <article class="card">
+        <h2>État de la pompe</h2>
+        <p id="pump-status-value" class="metric-status pump-off">Arrêtée</p>
+        <p class="metric-sub">
+          Durée recommandée : <strong id="recommended-duration">-- s</strong>
+        </p>
+      </article>
+    </section>
+
+    <section class="grid-panels">
+      <article class="card">
+        <h2>Configuration agricole</h2>
+        <form id="config-form" class="form">
+          <div class="field">
+            <label for="crop-select">Culture</label>
+            <select id="crop-select" name="crop">
+              <option value="lettuce">Laitue</option>
+              <option value="tomato" selected>Tomate</option>
+              <option value="pepper">Poivron</option>
+              <option value="ornamental">Plante ornementale</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="soil-select">Type de sol</label>
+            <select id="soil-select" name="soil">
+              <option value="sandy">Sableux</option>
+              <option value="loamy" selected>Limoneux</option>
+              <option value="clayey">Argileux</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="stage-select">Stade de croissance</label>
+            <select id="stage-select" name="stage">
+              <option value="seedling">Semis</option>
+              <option value="vegetative" selected>Croissance végétative</option>
+              <option value="flowering">Floraison</option>
+              <option value="fruiting">Fructification</option>
+              <option value="maturation">Maturation</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="hour-input">Heure simulée (0–23 h)</label>
+            <input id="hour-input" name="simulated_hour" type="number" min="0" max="23" value="8" />
+            <small id="hour-hint" class="hint">Créneau 11 h – 16 h déconseillé sauf humidité critique (&lt; 25 %).</small>
+          </div>
+
+          <button type="submit" class="btn btn-primary">Enregistrer la configuration</button>
+          <p id="config-feedback" class="feedback" aria-live="polite"></p>
+        </form>
+      </article>
+
+      <article class="card">
+        <h2>Contrôle manuel de la pompe</h2>
+        <p class="panel-desc">
+          L’arrosage manuel active la pompe pendant la durée maximale de sécurité (5 s en simulation) ou jusqu’à un arrêt manuel immédiat.
+        </p>
+        <div class="actions">
+          <button id="btn-water" type="button" class="btn btn-water">Arroser maintenant</button>
+          <button id="btn-stop" type="button" class="btn btn-stop">Arrêter la pompe</button>
+        </div>
+        <div class="summary-box">
+          <h3>Recommandation &amp; contexte</h3>
+          <p id="recommendation-text">Chargement des recommandations...</p>
+        </div>
+      </article>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

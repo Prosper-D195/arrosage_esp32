@@ -1,7 +1,7 @@
 [wokwi]
 version = 1
-firmware = "build/src.ino.bin"
-elf = "build/src.ino.elf"
+firmware = ".pio/build/esp32dev/firmware.bin"
+elf = ".pio/build/esp32dev/firmware.elf"
 
 [[net.forward]]
 from = "localhost:8180"

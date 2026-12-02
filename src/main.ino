@@ -352,19 +352,548 @@ void handleRoot() {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Arrosage Intelligent ESP32</title>
+  <title>Arrosage Automatique Intelligent — ESP32</title>
+  <style>
+    :root {
+      --bg: #f4f7f5;
+      --surface: #ffffff;
+      --text: #1b2420;
+      --muted: #5c6b64;
+      --border: #d9e2dc;
+      --primary: #1f6f43;
+      --primary-hover: #175734;
+      --water: #1b6ca8;
+      --water-hover: #145382;
+      --stop: #b83227;
+      --stop-hover: #93251c;
+      --ok: #1f6f43;
+      --dry: #b76e00;
+      --wet: #1b6ca8;
+      --critical: #b83227;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+
+    .container {
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 1.5rem 1rem 3rem;
+    }
+
+    .header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 1rem;
+      margin-bottom: 1.25rem;
+    }
+
+    .header h1 {
+      margin: 0;
+      font-size: 1.65rem;
+    }
+
+    .subtitle {
+      margin: 0.25rem 0 0;
+      color: var(--muted);
+      font-size: 0.95rem;
+    }
+
+    .meta {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 0.35rem;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 0.25rem 0.65rem;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+
+    .badge-neutral {
+      background: #e2e8e4;
+      color: var(--text);
+    }
+
+    .badge-ok {
+      background: #dcf2e5;
+      color: var(--ok);
+    }
+
+    .badge-error {
+      background: #fde3e0;
+      color: var(--critical);
+    }
+
+    .alert {
+      background: #fde3e0;
+      border: 1px solid #f5b7b1;
+      color: var(--critical);
+      padding: 0.85rem 1rem;
+      border-radius: 8px;
+      margin-bottom: 1.25rem;
+    }
+
+    .hidden {
+      display: none;
+    }
+
+    .grid-metrics {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 1rem;
+      margin-bottom: 1rem;
+    }
+
+    .grid-panels {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 1rem;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.2rem;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04);
+    }
+
+    .card h2 {
+      margin: 0 0 0.75rem;
+      font-size: 1.1rem;
+    }
+
+    .metric-large {
+      margin: 0.25rem 0;
+      font-size: 2.2rem;
+      font-weight: 700;
+    }
+
+    .metric-status {
+      margin: 0.25rem 0;
+      font-size: 1.5rem;
+      font-weight: 700;
+    }
+
+    .metric-sub {
+      margin: 0.4rem 0 0;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+
+    .status-ok { color: var(--ok); }
+    .status-dry { color: var(--dry); }
+    .status-wet { color: var(--wet); }
+    .status-critical { color: var(--critical); }
+
+    .pump-on { color: var(--water); }
+    .pump-off { color: var(--muted); }
+
+    .form {
+      display: flex;
+      flex-direction: column;
+      gap: 0.9rem;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+    }
+
+    label {
+      font-weight: 600;
+      font-size: 0.92rem;
+    }
+
+    select,
+    input[type="number"] {
+      padding: 0.6rem 0.7rem;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 0.95rem;
+      background: #fff;
+      color: var(--text);
+    }
+
+    .hint {
+      color: var(--muted);
+      font-size: 0.82rem;
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      margin-top: 0.5rem;
+    }
+
+    .btn {
+      border: none;
+      border-radius: 8px;
+      padding: 0.7rem 1rem;
+      font-size: 0.95rem;
+      font-weight: 600;
+      color: #fff;
+      cursor: pointer;
+      transition: background-color 0.15s ease;
+    }
+
+    .btn-primary { background: var(--primary); }
+    .btn-primary:hover { background: var(--primary-hover); }
+
+    .btn-water { background: var(--water); }
+    .btn-water:hover { background: var(--water-hover); }
+
+    .btn-stop { background: var(--stop); }
+    .btn-stop:hover { background: var(--stop-hover); }
+
+    .feedback {
+      margin: 0.2rem 0 0;
+      font-size: 0.88rem;
+      min-height: 1.2rem;
+      color: var(--muted);
+    }
+
+    .summary-box {
+      margin-top: 1.25rem;
+      padding-top: 1rem;
+      border-top: 1px solid var(--border);
+    }
+
+    .summary-box h3 {
+      margin: 0 0 0.4rem;
+      font-size: 1rem;
+    }
+
+    @media (max-width: 600px) {
+      .meta {
+        align-items: flex-start;
+      }
+
+      .actions .btn {
+        width: 100%;
+      }
+    }
+  </style>
 </head>
 <body>
-  <h1>Systeme d'arrosage automatique ESP32 (V1)</h1>
-  <pre id="status">Chargement...</pre>
+  <main class="container">
+    <header class="header">
+      <div>
+        <h1>Arrosage Intelligent ESP32</h1>
+        <p class="subtitle">Supervision &amp; logique métier agricole — Simulation Wokwi</p>
+      </div>
+      <div class="meta">
+        <span id="connection-badge" class="badge badge-neutral">Connexion...</span>
+        <small id="last-update">Dernière mise à jour : --:--:--</small>
+      </div>
+    </header>
+
+    <section id="error-banner" class="alert hidden" role="alert">
+      <strong>Erreur de communication :</strong>
+      <span id="error-message">Impossible de joindre l'API de l'ESP32.</span>
+    </section>
+
+    <section class="grid-metrics">
+      <article class="card">
+        <h2>Humidité du sol</h2>
+        <p id="humidity-value" class="metric-large">-- %</p>
+        <p class="metric-sub">Brut ADC : <span id="raw-adc">--</span></p>
+      </article>
+
+      <article class="card">
+        <h2>État du sol</h2>
+        <p id="soil-status-value" class="metric-status status-ok">Correct</p>
+        <p class="metric-sub">
+          Seuil arrosage : <strong id="water-threshold">-- %</strong> |
+          Seuil arrêt : <strong id="stop-threshold">-- %</strong>
+        </p>
+      </article>
+
+      <article class="card">
+        <h2>État de la pompe</h2>
+        <p id="pump-status-value" class="metric-status pump-off">Arrêtée</p>
+        <p class="metric-sub">
+          Durée recommandée : <strong id="recommended-duration">-- s</strong>
+        </p>
+      </article>
+    </section>
+
+    <section class="grid-panels">
+      <article class="card">
+        <h2>Configuration agricole</h2>
+        <form id="config-form" class="form">
+          <div class="field">
+            <label for="crop-select">Culture</label>
+            <select id="crop-select" name="crop">
+              <option value="lettuce">Laitue</option>
+              <option value="tomato" selected>Tomate</option>
+              <option value="pepper">Poivron</option>
+              <option value="ornamental">Plante ornementale</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="soil-select">Type de sol</label>
+            <select id="soil-select" name="soil">
+              <option value="sandy">Sableux</option>
+              <option value="loamy" selected>Limoneux</option>
+              <option value="clayey">Argileux</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="stage-select">Stade de croissance</label>
+            <select id="stage-select" name="stage">
+              <option value="seedling">Semis</option>
+              <option value="vegetative" selected>Croissance végétative</option>
+              <option value="flowering">Floraison</option>
+              <option value="fruiting">Fructification</option>
+              <option value="maturation">Maturation</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="hour-input">Heure simulée (0–23 h)</label>
+            <input id="hour-input" name="simulated_hour" type="number" min="0" max="23" value="8" />
+            <small class="hint">Créneau 11 h – 16 h déconseillé sauf humidité critique (inférieure à 25 %).</small>
+          </div>
+
+          <button type="submit" class="btn btn-primary">Enregistrer la configuration</button>
+          <p id="config-feedback" class="feedback" aria-live="polite"></p>
+        </form>
+      </article>
+
+      <article class="card">
+        <h2>Contrôle manuel de la pompe</h2>
+        <p class="panel-desc">
+          L’arrosage manuel active la pompe pendant la durée maximale de sécurité (5 s en simulation) ou jusqu’à un arrêt manuel immédiat.
+        </p>
+        <div class="actions">
+          <button id="btn-water" type="button" class="btn btn-water">Arroser maintenant</button>
+          <button id="btn-stop" type="button" class="btn btn-stop">Arrêter la pompe</button>
+        </div>
+        <div class="summary-box">
+          <h3>Recommandation &amp; contexte</h3>
+          <p id="recommendation-text">Chargement des recommandations...</p>
+        </div>
+      </article>
+    </section>
+  </main>
+
   <script>
-    async function refresh() {
-      const r = await fetch('/api/status');
-      const data = await r.json();
-      document.getElementById('status').textContent = JSON.stringify(data, null, 2);
+    const POLL_INTERVAL_MS = 2000;
+
+    const SOIL_LABELS = {
+      dry: "Sec",
+      ok: "Correct",
+      wet: "Humide",
+      critical: "Critique"
+    };
+
+    const els = {
+      badge: document.getElementById("connection-badge"),
+      lastUpdate: document.getElementById("last-update"),
+      errorBanner: document.getElementById("error-banner"),
+      errorMessage: document.getElementById("error-message"),
+      humidityValue: document.getElementById("humidity-value"),
+      rawAdc: document.getElementById("raw-adc"),
+      soilStatusValue: document.getElementById("soil-status-value"),
+      waterThreshold: document.getElementById("water-threshold"),
+      stopThreshold: document.getElementById("stop-threshold"),
+      pumpStatusValue: document.getElementById("pump-status-value"),
+      recommendedDuration: document.getElementById("recommended-duration"),
+      recommendationText: document.getElementById("recommendation-text"),
+      configForm: document.getElementById("config-form"),
+      cropSelect: document.getElementById("crop-select"),
+      soilSelect: document.getElementById("soil-select"),
+      stageSelect: document.getElementById("stage-select"),
+      hourInput: document.getElementById("hour-input"),
+      configFeedback: document.getElementById("config-feedback"),
+      btnWater: document.getElementById("btn-water"),
+      btnStop: document.getElementById("btn-stop")
+    };
+
+    let isUserEditingForm = false;
+
+    [els.cropSelect, els.soilSelect, els.stageSelect, els.hourInput].forEach((input) => {
+      input.addEventListener("focus", () => {
+        isUserEditingForm = true;
+      });
+      input.addEventListener("blur", () => {
+        setTimeout(() => {
+          isUserEditingForm = false;
+        }, 300);
+      });
+    });
+
+    function formatNow() {
+      const now = new Date();
+      return now.toLocaleString("fr-FR", {
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit"
+      });
     }
-    refresh();
-    setInterval(refresh, 2000);
+
+    function setConnectionState(connected, detail = "") {
+      if (connected) {
+        els.badge.textContent = "Connecté";
+        els.badge.className = "badge badge-ok";
+        els.errorBanner.classList.add("hidden");
+        els.lastUpdate.textContent = `Dernière mise à jour : ${formatNow()}`;
+      } else {
+        els.badge.textContent = "Déconnecté";
+        els.badge.className = "badge badge-error";
+        els.errorMessage.textContent =
+          detail || "Impossible de communiquer avec l'ESP32. Vérifiez la simulation Wokwi et la passerelle réseau.";
+        els.errorBanner.classList.remove("hidden");
+      }
+    }
+
+    function buildRecommendation(data) {
+      if (data.pump_active && data.manual_mode) {
+        return "Arrosage manuel en cours (durée maximale de sécurité : 5 s en simulation).";
+      }
+      if (data.pump_active) {
+        return `Arrosage automatique en cours (${data.recommended_duration_sec} s recommandées).`;
+      }
+      if (data.soil_status === "critical") {
+        return `Humidité critique (inférieure à 25 %) : arrosage immédiat requis (${data.recommended_duration_sec} s recommandées), même en journée.`;
+      }
+      if (data.soil_status === "dry" && data.avoided_hour) {
+        return `Sol sec (${data.humidity} % inférieur à ${data.water_threshold} %), mais créneau 11 h – 16 h évité pour limiter l'évaporation sauf passage sous 25 %.`;
+      }
+      if (data.soil_status === "dry") {
+        return `Sol sec (${data.humidity} % inférieur à ${data.water_threshold} %) : arrosage automatique recommandé pendant ${data.recommended_duration_sec} s.`;
+      }
+      if (data.soil_status === "wet") {
+        return `Humidité satisfaisante (${data.humidity} % supérieur ou égal à ${data.stop_threshold} %) : aucun arrosage requis.`;
+      }
+      return `Humidité dans la plage correcte (${data.water_threshold} % – ${data.stop_threshold} %) : état de la pompe maintenu par hystérésis.`;
+    }
+
+    function renderStatus(data) {
+      els.humidityValue.textContent = `${data.humidity} %`;
+      els.rawAdc.textContent = data.raw_adc ?? "--";
+
+      const statusKey = ["dry", "ok", "wet", "critical"].includes(data.soil_status)
+        ? data.soil_status
+        : "ok";
+      els.soilStatusValue.textContent = SOIL_LABELS[statusKey];
+      els.soilStatusValue.className = `metric-status status-${statusKey}`;
+
+      els.waterThreshold.textContent = `${data.water_threshold} %`;
+      els.stopThreshold.textContent = `${data.stop_threshold} %`;
+      els.recommendedDuration.textContent = `${data.recommended_duration_sec} s`;
+
+      if (data.pump_active) {
+        els.pumpStatusValue.textContent = data.manual_mode ? "Active (Manuel)" : "Active (Auto)";
+        els.pumpStatusValue.className = "metric-status pump-on";
+      } else {
+        els.pumpStatusValue.textContent = "Arrêtée";
+        els.pumpStatusValue.className = "metric-status pump-off";
+      }
+
+      if (!isUserEditingForm) {
+        if (data.crop) els.cropSelect.value = data.crop;
+        if (data.soil) els.soilSelect.value = data.soil;
+        if (data.stage) els.stageSelect.value = data.stage;
+        if (typeof data.simulated_hour === "number") els.hourInput.value = data.simulated_hour;
+      }
+
+      els.recommendationText.textContent = buildRecommendation(data);
+      setConnectionState(true);
+    }
+
+    async function fetchStatus() {
+      try {
+        const response = await fetch("/api/status", { cache: "no-store" });
+        if (!response.ok) {
+          throw new Error(`Code HTTP ${response.status}`);
+        }
+        const data = await response.json();
+        renderStatus(data);
+      } catch (err) {
+        setConnectionState(false, `Échec de lecture de /api/status (${err.message}).`);
+      }
+    }
+
+    els.configForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const payload = {
+        crop: els.cropSelect.value,
+        soil: els.soilSelect.value,
+        stage: els.stageSelect.value,
+        simulated_hour: Number.parseInt(els.hourInput.value, 10)
+      };
+
+      try {
+        const response = await fetch("/api/config", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        if (!response.ok) {
+          throw new Error(`Code HTTP ${response.status}`);
+        }
+        const data = await response.json();
+        renderStatus(data);
+        els.configFeedback.textContent = "Configuration enregistrée.";
+      } catch (err) {
+        els.configFeedback.textContent = "Erreur lors de l'envoi de la configuration.";
+        setConnectionState(false, `Échec de mise à jour sur /api/config (${err.message}).`);
+      }
+    });
+
+    els.btnWater.addEventListener("click", async () => {
+      try {
+        const response = await fetch("/water", { method: "POST" });
+        if (!response.ok) {
+          throw new Error(`Code HTTP ${response.status}`);
+        }
+        const data = await response.json();
+        renderStatus(data);
+      } catch (err) {
+        setConnectionState(false, `Échec de la commande /water (${err.message}).`);
+      }
+    });
+
+    els.btnStop.addEventListener("click", async () => {
+      try {
+        const response = await fetch("/stop", { method: "POST" });
+        if (!response.ok) {
+          throw new Error(`Code HTTP ${response.status}`);
+        }
+        const data = await response.json();
+        renderStatus(data);
+      } catch (err) {
+        setConnectionState(false, `Échec de la commande /stop (${err.message}).`);
+      }
+    });
+
+    fetchStatus();
+    setInterval(fetchStatus, POLL_INTERVAL_MS);
   </script>
 </body>
 </html>
